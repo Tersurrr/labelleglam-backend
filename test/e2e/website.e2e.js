@@ -12,7 +12,7 @@ const { setup, auth } = require('../helpers');
 const SITE_DIR = process.env.SITE_DIR || path.join(__dirname, '..', '..', '..', 'labelleglam-site');
 const SINGLE_FILE = process.env.SINGLE_FILE || path.join(SITE_DIR, '..', 'labelleglam_booking.html');
 const API = 'https://api.test';
-const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.jpg': 'image/jpeg', '.png': 'image/png' };
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const TZ = 'America/New_York';
 
 // A weekday at least 5 days out, as the calendar shows it and as the API expects it
