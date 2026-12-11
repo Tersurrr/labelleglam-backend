@@ -18,6 +18,12 @@
     return e;
   };
 
+  // Refresh a list without emptying it first (an emptied list makes the page jump)
+  function busy(box, on) {
+    if (on && !box.children.length) box.replaceChildren(el('p', { class: 'muted', text: 'Loading…' }));
+    box.setAttribute('aria-busy', on ? 'true' : 'false');
+  }
+
   async function api(method, path, body) {
     const r = await fetch('/api/admin' + path, {
       method, headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -69,13 +75,14 @@
     if ($('fFrom').value) p.set('from', $('fFrom').value);
     else if ($('fStatus').value === 'confirmed') p.set('from', new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
     if ($('fTo').value) p.set('to', $('fTo').value);
-    const list = $('list'); list.replaceChildren(el('p', { class: 'muted', text: 'Loading…' }));
+    const list = $('list'); busy(list, true);
     try {
       const { bookings } = await api('GET', '/bookings?' + p);
       $('count').textContent = bookings.length + ' booking' + (bookings.length === 1 ? '' : 's');
       list.replaceChildren(...bookings.map(card));
       if (!bookings.length) list.append(el('p', { class: 'muted', text: 'Nothing here.' }));
     } catch (e) { list.replaceChildren(el('p', { class: 'msg-err', text: e.message })); }
+    finally { busy(list, false); }
   }
   function card(b) {
     const extras = (b.extras || []).map(x => x.name).join(', ');
@@ -159,7 +166,7 @@
   let wigList = [], editing = null, photos = [], removed = [];
 
   async function loadWigs() {
-    const box = $('wigList'); box.replaceChildren(el('p', { class: 'muted', text: 'Loading…' }));
+    const box = $('wigList'); busy(box, true);
     try {
       wigList = (await api('GET', '/wigs')).wigs;
       box.replaceChildren(...wigList.map((w, i) => {
@@ -181,12 +188,16 @@
       }));
       if (!wigList.length) box.append(el('p', { class: 'muted', text: 'No wigs yet. Tap "Add a wig".' }));
     } catch (e) { box.replaceChildren(el('p', { class: 'msg-err', text: e.message })); }
+    finally { busy(box, false); }
   }
   async function moveWig(i, d) {
     const ids = wigList.map(w => w.id);
     [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    const row = $('wigList').children[i], y = row ? row.getBoundingClientRect().top : 0;
     try { await api('PUT', '/wigs/order', { ids }); } catch (e) { alert(e.message); }
-    loadWigs();
+    await loadWigs();
+    const moved = $('wigList').children[i + d];
+    if (moved) window.scrollBy(0, moved.getBoundingClientRect().top - y);   // the wig stays under your finger
   }
 
   function specRow(label = '', value = '') {
@@ -249,7 +260,9 @@
     return data;
   }
 
+  let listY = 0;
   function openWig(w) {
+    listY = window.scrollY;
     editing = w || null; removed = [];
     photos.forEach(p => p.blobUrl && URL.revokeObjectURL(p.blobUrl));
     photos = w ? w.photos.map(p => ({ id: p.id, url: p.url })) : [];
@@ -266,9 +279,9 @@
     renderPhotos();
     $('wigListBox').hidden = true; $('wigForm').hidden = false;
     window.scrollTo(0, 0);
-    $('w_name').focus();
+    $('w_name').focus({ preventScroll: true });
   }
-  function closeWig() { $('wigForm').hidden = true; $('wigListBox').hidden = false; loadWigs(); }
+  function closeWig() { $('wigForm').hidden = true; $('wigListBox').hidden = false; window.scrollTo(0, listY); loadWigs(); }
   $('wigNew').addEventListener('click', () => openWig(null));
   $('wigCancel').addEventListener('click', closeWig);
 
@@ -340,7 +353,9 @@
 
   // ---------- failed messages ----------
   async function loadFailed() {
-    const { notifications } = await api('GET', '/notifications?status=failed');
+    busy($('failed'), true);
+    let notifications;
+    try { ({ notifications } = await api('GET', '/notifications?status=failed')); } finally { busy($('failed'), false); }
     $('failed').replaceChildren(...notifications.map(n => el('div', { class: 'bk' }, [
       el('div', { class: 'bk-h' }, [el('strong', { text: n.kind.replace(/_/g, ' ') }), n.reference ? el('span', { class: 'ref', text: n.reference }) : null]),
       el('div', { class: 'muted', text: (n.last_error || '') + ' · ' + n.attempts + ' attempt(s)' }),
