@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Your booking · Labelleglam</title>
+<link rel="stylesheet" href="/assets/admin.css">
+<link rel="stylesheet" href="/assets/booking.css">
+</head>
+<body>
+<header class="top"><strong class="brand">LABELLEGLAM</strong><span class="sub">Your booking</span></header>
+<main>
+  <section class="card narrow" id="find">
+    <h1>Manage your booking</h1>
+    <p class="muted">Enter the phone number you booked with.</p>
+    <form id="findForm">
+      <label>Booking reference <input id="ref" required pattern="[Ll][Gg]-[A-Za-z0-9]{6}" placeholder="LG-XXXXXX" autocomplete="off"></label>
+      <label>Phone number <input id="phone" type="tel" required autocomplete="tel" placeholder="(240) 000-0000"></label>
+      <button class="btn" type="submit">Show my booking</button>
+      <p class="msg-err" id="findErr" role="alert"></p>
+    </form>
+  </section>
+
+  <section class="card narrow" id="view" hidden>
+    <div class="bk-h"><h1 id="vTitle">Your booking</h1><span class="pill" id="vStatus"></span></div>
+    <ul class="sum" id="vSum"></ul>
+    <div id="vCancelBox">
+      <p class="muted" id="vPolicy"></p>
+      <button type="button" class="btn danger" id="cancelBtn">Cancel booking</button>
+    </div>
+    <p class="note" id="vNote" hidden></p>
+    <p class="msg-err" id="viewErr" role="alert"></p>
+    <p class="muted small">To reschedule, <a id="waLink" target="_blank" rel="noopener">message us on WhatsApp</a>.</p>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <h2>Cancel this booking?</h2>
+    <p class="muted">Your time will be released for other clients. The deposit is non-refundable.</p>
+    <div class="row">
+      <button value="no" class="btn ghost" type="submit">Keep it</button>
+      <button value="yes" class="btn danger" type="submit">Yes, cancel</button>
+    </div>
+  </form>
+</dialog>
+<script src="/assets/booking-page.js"></script>
+</body>
+</html>

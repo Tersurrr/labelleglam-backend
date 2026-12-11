@@ -1,0 +1,11 @@
+#findForm { display:grid; gap:12px; }
+.bk-h { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+.bk-h h1 { margin:0; }
+.sum { list-style:none; margin:12px 0 16px; padding:0; border:1px solid var(--line); border-radius:12px; }
+.sum li { display:flex; justify-content:space-between; gap:14px; padding:11px 14px; border-top:1px solid var(--line); }
+.sum li:first-child { border-top:0; }
+.sum li span:first-child { color:var(--muted); }
+.sum li span:last-child { text-align:right; font-weight:600; }
+.note { background:var(--pink); border-radius:12px; padding:12px 14px; margin:0 0 12px; }
+.small { font-size:13px; margin-top:14px; }
+#cancelBtn { width:100%; }

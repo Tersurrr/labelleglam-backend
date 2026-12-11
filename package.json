@@ -1,0 +1,25 @@
+{
+  "name": "labelleglam-booking-backend",
+  "version": "1.0.0",
+  "description": "Booking API, availability rules and WhatsApp notifications for the Labelleglam website",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "migrate": "node scripts/migrate.js",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "node --test test/e2e/website.e2e.js",
+    "make-secret": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64url'))\""
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

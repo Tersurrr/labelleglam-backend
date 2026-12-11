@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Labelleglam · Bookings</title>
+<link rel="stylesheet" href="/assets/admin.css">
+</head>
+<body>
+<header class="top">
+  <strong class="brand">LABELLEGLAM</strong><span class="sub">Bookings</span>
+  <button type="button" id="logout" class="link" hidden>Sign out</button>
+</header>
+
+<main>
+  <section id="login" class="card narrow">
+    <h1>Sign in</h1>
+    <p class="muted">Paste your admin key. It stays on this device until you sign out.</p>
+    <form id="loginForm">
+      <input id="token" type="password" autocomplete="current-password" placeholder="Admin key" required minlength="32">
+      <button type="submit" class="btn">Sign in</button>
+      <p class="msg-err" id="loginErr"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab on" data-tab="bookings">Bookings</button>
+      <button type="button" class="tab" data-tab="hours">Hours &amp; time off</button>
+      <button type="button" class="tab" data-tab="settings">Settings</button>
+      <button type="button" class="tab" data-tab="messages">Messages</button>
+    </nav>
+
+    <section class="panel on" id="tab-bookings">
+      <div class="bar">
+        <select id="fStatus">
+          <option value="confirmed" selected>Confirmed</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="completed">Completed</option>
+          <option value="">All</option>
+        </select>
+        <label>From <input type="date" id="fFrom"></label>
+        <label>To <input type="date" id="fTo"></label>
+        <button type="button" class="btn ghost" id="reload">Refresh</button>
+      </div>
+      <p class="muted" id="count"></p>
+      <div id="list" class="list"></div>
+    </section>
+
+    <section class="panel" id="tab-hours">
+      <div class="card">
+        <h2>Weekly hours</h2>
+        <div id="hours" class="hours"></div>
+        <button type="button" class="btn" id="saveHours">Save hours</button>
+        <p class="msg-ok" id="hoursMsg"></p>
+      </div>
+      <div class="card">
+        <h2>Time off</h2>
+        <p class="muted">Block a whole day (or several), or just some hours. Customers can't book over it.</p>
+        <form id="blockForm" class="grid2">
+          <label>From date <input type="date" id="bDate" required></label>
+          <label>To date <input type="date" id="bEnd"></label>
+          <label>Start time (optional) <input type="time" id="bStart"></label>
+          <label>End time (optional) <input type="time" id="bStop"></label>
+          <label class="full">Reason (only you see this) <input id="bReason" maxlength="200"></label>
+          <button type="submit" class="btn">Block time</button>
+        </form>
+        <p class="msg-ok" id="blockMsg"></p>
+        <div id="blocks" class="list"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="tab-settings">
+      <form class="card" id="settingsForm">
+        <h2>Booking rules</h2>
+        <div class="grid2">
+          <label>Deposit / payment instructions sent with every confirmation
+            <textarea id="s_payment_instructions" rows="3" maxlength="600" required></textarea></label>
+          <label>Time between start times (minutes) <input type="number" id="s_slot_interval_min" min="5" max="240"></label>
+          <label>Last start before closing (minutes) <input type="number" id="s_last_start_before_close_min" min="0" max="600"></label>
+          <label>Minimum notice (minutes) <input type="number" id="s_min_notice_min" min="0"></label>
+          <label>Break after each appointment (minutes) <input type="number" id="s_buffer_min" min="0" max="240"></label>
+          <label>How many clients at the same time <input type="number" id="s_slot_capacity" min="1" max="20"></label>
+          <label>Max bookings per day (empty = no limit) <input type="number" id="s_max_bookings_per_day" min="1"></label>
+          <label>Days ahead customers can book <input type="number" id="s_max_days_ahead" min="1" max="730"></label>
+          <label>Clients can cancel online until (hours before) <input type="number" id="s_cancel_cutoff_hours" min="0" max="720"></label>
+          <label>For 1-on-1 classes (hours before) <input type="number" id="s_class_cancel_cutoff_hours" min="0" max="720"></label>
+          <label>Upcoming bookings allowed per phone number <input type="number" id="s_max_upcoming_per_phone" min="1" max="50"></label>
+          <label class="check"><input type="checkbox" id="s_after_hours_enabled"> Offer early / after-hours times</label>
+          <label>Early / after-hours fee ($) <input type="number" id="s_after_hours_fee" min="0" step="1"></label>
+          <label>Deposit ($) <input type="number" id="s_deposit" min="0" step="1"></label>
+        </div>
+        <button type="submit" class="btn">Save settings</button>
+        <p class="msg-ok" id="settingsMsg"></p><p class="msg-err" id="settingsErr"></p>
+      </form>
+    </section>
+
+    <section class="panel" id="tab-messages">
+      <div class="card">
+        <h2>WhatsApp messages that could not be sent</h2>
+        <p class="muted">Messages are retried automatically. Ones that still failed are listed here.</p>
+        <div id="failed" class="list"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText" class="muted"></p>
+    <label id="dlgMsgWrap">Message to the customer (optional)<textarea id="dlgMsg" rows="3" maxlength="300"></textarea></label>
+    <div class="row">
+      <button value="cancel" class="btn ghost" type="submit">Back</button>
+      <button value="ok" class="btn" id="dlgOk" type="submit">Confirm</button>
+    </div>
+  </form>
+</dialog>
+<script src="/assets/admin.js"></script>
+</body>
+</html>

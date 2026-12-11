@@ -1,0 +1,51 @@
+# Render Blueprint: New > Blueprint, pick this repo. Fill the secret values in the dashboard.
+services:
+  - type: web
+    name: labelleglam-booking
+    runtime: node
+    plan: starter            # free instances sleep, so the first booking after a quiet spell would wait ~1 min
+    region: virginia
+    buildCommand: npm ci --omit=dev
+    preDeployCommand: npm run migrate
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: IP_HASH_SALT
+        generateValue: true
+      - key: PUBLIC_BASE_URL          # this service's https address, e.g. https://labelleglam-booking.onrender.com (used in the client's "Manage booking" button)
+        sync: false
+      - key: TRUST_PROXY              # Render puts exactly one proxy in front of the app
+        value: "1"
+      - key: WHATSAPP_VERIFY_TOKEN
+        generateValue: true
+      - key: WHATSAPP_PROVIDER
+        value: meta
+      - key: WHATSAPP_API_VERSION
+        value: v26.0
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: OWNER_WHATSAPP_NUMBER    # Adel's personal WhatsApp (receives new bookings/cancellations); NOT the business number
+        sync: false
+      # Approved WhatsApp templates (README, "WhatsApp templates"). Bookings are confirmed instantly.
+      - key: WA_TEMPLATE_LANG
+        value: en_US
+      - key: WA_TEMPLATE_OWNER_NEW_BOOKING
+        value: lg_owner_new_booking
+      - key: WA_TEMPLATE_OWNER_CANCELLED
+        value: lg_owner_cancelled
+      - key: WA_TEMPLATE_CUSTOMER_CONFIRMED
+        value: lg_booking_confirmed
+      - key: WA_TEMPLATE_CUSTOMER_CANCELLED
+        value: lg_booking_cancelled
