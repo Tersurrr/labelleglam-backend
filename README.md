@@ -248,6 +248,7 @@ Leave `content=""` (as in the single-file demo) and everything works exactly as 
 `https://<PUBLIC_BASE_URL>/admin`. Bookmark it on Adel's phone.
 - **Bookings**: upcoming confirmed bookings by default (filter Cancelled / Completed / All), each with "Client can cancel online until …". **Mark completed**, and **Cancel** for emergencies (with an optional message to the client). Tapping the phone number opens a WhatsApp chat with the client.
 - **Hours & time off**: weekly hours; block a day, several days or some hours so nobody can book them. If you block time that already has bookings, it lists them so you can follow up.
+- **Wigs**: the wig shop on the website. **+ Add a wig**: name, price, status (Available / Sold out with a badge / Hidden), an optional small label ("In-Stock Unit"), description, details (Closure, Length, Density, Texture, Colour, or your own) and up to 10 photos. The first photo is the shop card photo; ◀ ▶ reorder, ✕ removes. Photos are resized on the phone (longest side 1600 px, JPEG) before upload, so they're quick even on mobile data. ↑ ↓ set the order of the shop. Changes show on the website within a minute.
 - **Settings**: payment instructions (sent with every confirmation), online cancellation cut-off (hours; separate one for classes), upcoming bookings per phone, slot length, notice, break between appointments, clients at once, daily limit, how far ahead, after-hours on/off and fee, deposit.
 - **Messages**: WhatsApp messages that failed after all retries (or that WhatsApp reported as undeliverable), with **Try again**.
 
@@ -276,9 +277,11 @@ Public (CORS-restricted, rate-limited):
 | POST | `/api/bookings/lookup` | `{ reference, phone }` |
 | POST | `/api/bookings/cancel` | `{ reference, phone }` |
 
+Wig shop (public, readable from any site, cached 1 minute): `GET /api/wigs`; photos `GET /api/wigs/photos/:id` (cached for good: a new upload gets a new address).
+
 WhatsApp: `GET /webhooks/whatsapp` (verification), `POST /webhooks/whatsapp` (signed events).
 
-Admin (header `Authorization: Bearer <ADMIN_TOKEN>`): `GET /api/admin/bookings?status=&from=&to=`, `GET /api/admin/bookings/:ref` (with history and messages), `POST /api/admin/bookings/:ref/status {status, note?, customerMessage?}`, `GET|PATCH /api/admin/settings`, `GET|PUT /api/admin/hours`, `GET|POST /api/admin/blocks`, `DELETE /api/admin/blocks/:id`, `GET /api/admin/services`, `PATCH /api/admin/services/:id`, `GET /api/admin/notifications?status=failed`, `POST /api/admin/notifications/:id/retry`.
+Admin (header `Authorization: Bearer <ADMIN_TOKEN>`): `GET /api/admin/bookings?status=&from=&to=`, `GET /api/admin/bookings/:ref` (with history and messages), `POST /api/admin/bookings/:ref/status {status, note?, customerMessage?}`, `GET|PATCH /api/admin/settings`, `GET|PUT /api/admin/hours`, `GET|POST /api/admin/blocks`, `DELETE /api/admin/blocks/:id`, `GET /api/admin/services`, `PATCH /api/admin/services/:id`, `GET /api/admin/notifications?status=failed`, `POST /api/admin/notifications/:id/retry`, `GET|POST /api/admin/wigs`, `PUT /api/admin/wigs/order {ids}`, `GET|PATCH|DELETE /api/admin/wigs/:id`, `POST /api/admin/wigs/:id/photos` (body: the image, `Content-Type: image/jpeg|png|webp`, max 6 MB, checked by its bytes), `PUT /api/admin/wigs/:id/photos {ids}` (order), `DELETE /api/admin/wigs/:id/photos/:photoId`.
 
 ## Run and test locally
 
@@ -293,8 +296,8 @@ node --env-file=.env.development src/server.js     # http://localhost:3000/admin
 Tests need a Postgres where the user may create databases (each test file makes and drops its own). They never contact WhatsApp: the Cloud API is faked.
 ```bash
 export TEST_DATABASE_URL=postgresql://postgres@localhost/postgres
-npm test             # 56 tests: availability, bookings, cancellation cut-offs, concurrency, WhatsApp, webhook, worker, admin, config, jobs
-npm run test:e2e     # 10 browser tests: the real website + backend + manage page + admin (needs Playwright + Chromium; SITE_DIR=path/to/labelleglam-site)
+npm test             # 70 tests: wig shop, availability, bookings, cancellation cut-offs, concurrency, WhatsApp, webhook, worker, admin, config, jobs
+npm run test:e2e     # 12 browser tests: the real website + backend + manage page + admin + wig shop (needs Playwright + Chromium; SITE_DIR=path/to/labelleglam-site)
 ```
 
 ## Known limits

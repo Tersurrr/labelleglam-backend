@@ -26,7 +26,7 @@ function futureDay(offset) {
   };
 }
 
-async function openSite(browser, h, { apiUrl = API, file = 'index.html', apiDown = false, singleFile = false } = {}) {
+async function openSite(browser, h, { apiUrl = API, wigsApi = '', file = 'index.html', apiDown = false, singleFile = false } = {}) {
   const ctx = await browser.newContext({ timezoneId: TZ, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const waOpened = [];
   await ctx.route('https://site.test/**', async r => {
@@ -34,7 +34,9 @@ async function openSite(browser, h, { apiUrl = API, file = 'index.html', apiDown
     const f = singleFile ? SINGLE_FILE : path.join(SITE_DIR, rel === '/' ? file : rel);
     if (!fs.existsSync(f)) return r.fulfill({ status: 404 });
     let body = fs.readFileSync(f);
-    if (/\.html$/.test(f)) body = Buffer.from(body.toString('utf8').replace('<meta name="booking-api" content="">', `<meta name="booking-api" content="${apiUrl}">`));
+    if (/\.html$/.test(f)) body = Buffer.from(body.toString('utf8')
+      .replace('<meta name="booking-api" content="">', `<meta name="booking-api" content="${apiUrl}">`)
+      .replace(/<meta name="wigs-api" content="[^"]*">/, `<meta name="wigs-api" content="${wigsApi}">`));
     r.fulfill({ status: 200, body, contentType: MIME[path.extname(f)] || 'application/octet-stream' });
   });
   await ctx.route(API + '/**', async r => {
@@ -289,5 +291,110 @@ test('website + booking backend, end to end', async t => {
     await page.screenshot({ path: process.env.SHOT || '/dev/null' }).catch(() => {});
     assert.deepEqual(errors.filter(e => !/401/.test(e)), []);
     await ctx.close();
+  });
+
+  await t.test('admin page: Adel adds a wig with a photo, and it shows in the website shop', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+    await ctx.route('https://admin.test/**', async r => {
+      const req = r.request();
+      const res = await h.app.inject({ method: req.method(), url: req.url().slice('https://admin.test'.length), headers: req.headers(), payload: req.postDataBuffer() || undefined });
+      r.fulfill({ status: res.statusCode, headers: res.headers, body: res.rawPayload });
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto('https://admin.test/admin');
+    await page.fill('#token', auth.authorization.slice(7));
+    await page.click('#loginForm button');
+    await page.waitForSelector('#app:not([hidden])');
+    await page.click('.tab[data-tab="wigs"]');
+    await page.waitForSelector('#wigList .wig');
+    assert.deepEqual(await page.$$eval('#wigList .wig strong', s => s.map(x => x.textContent)), ['Vera Unit', 'Ava Unit']);
+
+    await page.click('#wigNew');
+    await page.click('#wigSave');                                           // nothing filled in
+    assert.match(await page.textContent('#wigErr'), /name/);
+    await page.fill('#w_name', 'Bella Body Wave');
+    await page.fill('#w_price', '275');
+    await page.fill('#w_label', 'New In');
+    await page.fill('#w_description', 'Soft body wave, pre-plucked hairline.');
+    const specs = page.locator('#w_specs .spec');
+    assert.equal(await specs.count(), 5);                                  // Closure, Length, Density, Texture, Colour
+    await specs.nth(0).locator('input').nth(1).fill('13x4 HD Frontal');
+    await specs.nth(1).locator('input').nth(1).fill('24 Inches');
+    await specs.nth(2).locator('input').nth(1).fill('250%');
+    await page.setInputFiles('#w_files', [path.join(SITE_DIR, 'assets/images/wigs/vera-1.jpg'), path.join(SITE_DIR, 'assets/images/wigs/ava-2.jpg')]);
+    assert.equal(await page.locator('#w_photos .ph').count(), 2);
+    await page.click('#w_photos .ph:nth-child(2) button[aria-label="Move photo left"]');   // second photo becomes the card photo
+    await page.click('#wigSave');
+    await page.waitForSelector('#wigListBox:not([hidden])');
+    await page.waitForFunction(() => [...document.querySelectorAll('#wigList .wig strong')].some(x => x.textContent === 'Bella Body Wave'));
+
+    const [w] = (await q("SELECT id, price_cents, label, specs, status FROM wigs WHERE name = 'Bella Body Wave'"));
+    assert.deepEqual(w, { id: 'bella-body-wave', price_cents: 27500, label: 'New In', specs: [['Closure', '13x4 HD Frontal'], ['Length', '24 Inches'], ['Density', '250%']], status: 'available' });
+    const ph = await q("SELECT mime, bytes FROM wig_photos WHERE wig_id = 'bella-body-wave' ORDER BY position");
+    assert.equal(ph.length, 2);
+    assert.ok(ph.every(p => p.mime === 'image/jpeg' && p.bytes > 5000 && p.bytes < 1500000), 'resized JPEGs');
+    assert.match(await page.locator('#wigList .wig').last().locator('.thumb').getAttribute('style'), /\/api\/wigs\/photos\//);
+    assert.deepEqual(errors, []);
+
+    // Move it to the top of the shop
+    await page.click('#wigList .wig:last-child button[aria-label="Move Bella Body Wave up"]');
+    await page.waitForFunction(() => document.querySelectorAll('#wigList .wig strong')[1].textContent === 'Bella Body Wave');
+    await page.click('#wigList .wig:nth-child(2) button[aria-label="Move Bella Body Wave up"]');
+    await page.waitForFunction(() => document.querySelector('#wigList .wig strong').textContent === 'Bella Body Wave');
+    await ctx.close();
+
+    // The website: the new wig is in the shop with its photo, details and WhatsApp order message
+    const site = await openSite(browser, h, { apiUrl: '', wigsApi: API });
+    const photoLoads = [];
+    site.page.on('response', r => { if (r.url().includes('/api/wigs/photos/')) photoLoads.push(r.status()); });
+    await site.page.waitForFunction(() => document.querySelector('#shop .pgrid .pcard h3').textContent === 'Bella Body Wave');
+    await site.page.click('#shop .pgrid .pcard a');
+    await site.page.waitForSelector('#page-wig.open');
+    assert.equal(await site.page.textContent('#pdName'), 'Bella Body Wave');
+    assert.equal(await site.page.textContent('#pdPrice'), '$275.00');
+    assert.equal(await site.page.textContent('#pdEyebrow'), 'New In');
+    assert.match(await site.page.textContent('#pdSpecs'), /13x4 HD Frontal/);
+    assert.equal(await site.page.locator('#pdThumbs button').count(), 2);
+    assert.equal(await site.page.isVisible('#pdSample'), false);          // real photos: no "Sample photo" tag
+    assert.match(decodeURIComponent(await site.page.getAttribute('#pdOrder', 'href')), /order the Bella Body Wave \(24 inches, \$275\)/);
+    await site.page.waitForFunction(() => /api\/wigs\/photos/.test(document.getElementById('pdMain').style.backgroundImage));
+    await site.page.waitForTimeout(300);
+    assert.ok(photoLoads.length >= 1 && photoLoads.every(s => s === 200), 'photos load: ' + photoLoads);
+    // the shop page lists all three, and a direct link to a wig works
+    await site.page.goto('https://site.test/#/shop');
+    await site.page.waitForFunction(() => document.querySelectorAll('#page-shop .pgrid .pcard').length === 3);
+    await site.page.goto('https://site.test/#/wig-bella-body-wave');
+    await site.page.waitForFunction(() => document.getElementById('page-wig').classList.contains('open') && document.getElementById('pdName').textContent === 'Bella Body Wave');
+    assert.deepEqual(site.errors, []);
+    await site.ctx.close();
+  });
+
+  await t.test('sold out and hidden wigs; if the backend is unreachable the built-in wigs still show', async () => {
+    await h.app.inject({ method: 'PATCH', url: '/api/admin/wigs/bella-body-wave', headers: auth, payload: { status: 'sold_out' } });
+    await h.app.inject({ method: 'PATCH', url: '/api/admin/wigs/ava', headers: auth, payload: { status: 'hidden' } });
+    let site = await openSite(browser, h, { apiUrl: '', wigsApi: API });
+    await site.page.goto('https://site.test/#/shop');
+    await site.page.waitForFunction(() => document.querySelectorAll('#page-shop .pgrid .pcard').length === 2);
+    assert.deepEqual(await site.page.$$eval('#page-shop .pcard h3', x => x.map(e => e.textContent)), ['Bella Body Wave', 'Vera Unit']);
+    assert.equal(await site.page.textContent('#page-shop .pcard .soldout'), 'Sold Out');
+    await site.page.click('#page-shop .pcard a');
+    await site.page.waitForSelector('#page-wig.open');
+    assert.equal(await site.page.textContent('#pdOrder'), 'Sold Out');
+    // Vera has no uploaded photos yet: it keeps the photos built into the site
+    await site.page.goto('https://site.test/#/wig-vera');
+    await site.page.waitForFunction(() => document.getElementById('pdName').textContent === 'Vera Unit');
+    await site.page.waitForFunction(() => document.getElementById('pdMain').classList.contains('wp-vera'), null, { timeout: 3000 });
+    assert.deepEqual(site.errors, []);
+    await site.ctx.close();
+
+    site = await openSite(browser, h, { apiUrl: '', wigsApi: API, apiDown: true });
+    await site.page.goto('https://site.test/#/shop');
+    await site.page.waitForTimeout(500);
+    assert.deepEqual(await site.page.$$eval('#page-shop .pcard h3', x => x.map(e => e.textContent)), ['Vera Unit', 'Ava Unit']);
+    assert.deepEqual(site.errors, []);
+    await site.ctx.close();
   });
 });

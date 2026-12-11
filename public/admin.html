@@ -28,6 +28,7 @@
     <nav class="tabs" role="tablist">
       <button type="button" class="tab on" data-tab="bookings">Bookings</button>
       <button type="button" class="tab" data-tab="hours">Hours &amp; time off</button>
+      <button type="button" class="tab" data-tab="wigs">Wigs</button>
       <button type="button" class="tab" data-tab="settings">Settings</button>
       <button type="button" class="tab" data-tab="messages">Messages</button>
     </nav>
@@ -69,6 +70,51 @@
         <p class="msg-ok" id="blockMsg"></p>
         <div id="blocks" class="list"></div>
       </div>
+    </section>
+
+    <section class="panel" id="tab-wigs">
+      <div id="wigListBox">
+        <div class="bar">
+          <button type="button" class="btn" id="wigNew">+ Add a wig</button>
+        </div>
+        <p class="muted">Wigs show in "Shop Wigs" on the website, in this order, within a minute of saving. Hidden wigs are only visible here.</p>
+        <div id="wigList" class="list"></div>
+      </div>
+
+      <form class="card" id="wigForm" hidden novalidate>
+        <h2 id="wigFormTitle">Add a wig</h2>
+        <div class="grid2">
+          <label>Name <input id="w_name" maxlength="80" required placeholder="e.g. Vera Unit"></label>
+          <label>Price ($) <input id="w_price" type="number" min="0" step="0.01" required inputmode="decimal" placeholder="220"></label>
+          <label>On the website
+            <select id="w_status">
+              <option value="available">Available</option>
+              <option value="sold_out">Sold out (shown with a badge)</option>
+              <option value="hidden">Hidden (not on the website)</option>
+            </select></label>
+          <label>Small label above the name (optional) <input id="w_label" maxlength="40" placeholder="e.g. In-Stock Unit"></label>
+          <label class="full">Description (optional) <textarea id="w_description" rows="3" maxlength="1500" placeholder="e.g. A glueless-ready 5x5 HD closure unit, light and natural."></textarea></label>
+          <label class="full">Line on the shop card (optional) <input id="w_summary" maxlength="120" placeholder="Leave empty to use the first three details"></label>
+        </div>
+
+        <h3>Details</h3>
+        <div id="w_specs" class="specs"></div>
+        <button type="button" class="btn ghost small" id="w_addSpec">+ Add a detail</button>
+
+        <h3>Photos</h3>
+        <p class="muted">The first photo is the one on the shop card. Up to 10. Photos are made smaller on this device before uploading.</p>
+        <div id="w_photos" class="photos"></div>
+        <label class="btn ghost small filebtn">+ Add photos<input type="file" id="w_files" accept="image/jpeg,image/png,image/webp,image/*" multiple></label>
+
+        <p class="msg-err" id="wigErr" role="alert"></p>
+        <p class="msg-ok" id="wigMsg" role="status"></p>
+        <div class="row spread">
+          <button type="button" class="btn danger" id="wigDelete" hidden>Delete wig</button>
+          <span class="grow"></span>
+          <button type="button" class="btn ghost" id="wigCancel">Cancel</button>
+          <button type="submit" class="btn" id="wigSave">Save wig</button>
+        </div>
+      </form>
     </section>
 
     <section class="panel" id="tab-settings">

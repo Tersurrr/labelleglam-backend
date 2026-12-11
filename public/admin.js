@@ -46,7 +46,7 @@
   document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
     document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab));
-    ({ bookings: loadBookings, hours: loadHours, settings: loadSettings, messages: loadFailed })[t.dataset.tab]();
+    ({ bookings: loadBookings, hours: loadHours, wigs: loadWigs, settings: loadSettings, messages: loadFailed })[t.dataset.tab]();
   }));
 
   // ---------- confirm dialog ----------
@@ -150,6 +150,168 @@
         : 'Blocked.';
       e.target.reset(); loadBlocks();
     } catch (err) { alert(err.message); }
+  });
+
+  // ---------- wigs ----------
+  // Wigs are saved first, then new photos are resized on this device and uploaded one by one.
+  const STATUS_TEXT = { available: 'Available', sold_out: 'Sold out', hidden: 'Hidden' };
+  const DEFAULT_SPECS = ['Closure', 'Length', 'Density', 'Texture', 'Colour'];
+  let wigList = [], editing = null, photos = [], removed = [];
+
+  async function loadWigs() {
+    const box = $('wigList'); box.replaceChildren(el('p', { class: 'muted', text: 'Loading…' }));
+    try {
+      wigList = (await api('GET', '/wigs')).wigs;
+      box.replaceChildren(...wigList.map((w, i) => {
+        const thumb = el('div', { class: 'thumb' }, [w.photos.length ? null : 'No photo']);
+        if (w.photos.length) thumb.style.backgroundImage = `url("${w.photos[0].url}")`;
+        return el('div', { class: 'bk wig' }, [
+          thumb,
+          el('div', { class: 'meta' }, [
+            el('div', { class: 'bk-h' }, [el('strong', { text: w.name }), el('span', { class: 'pill ' + w.status, text: STATUS_TEXT[w.status] })]),
+            el('div', { text: money(w.price_cents) + ' · ' + w.photos.length + ' photo' + (w.photos.length === 1 ? '' : 's') }),
+            el('div', { class: 'muted', text: w.summary || w.specs.slice(0, 3).map(x => x[1]).join(' · ') }),
+          ]),
+          el('div', { class: 'side' }, [
+            el('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move ' + w.name + ' up', text: '↑', ...(i === 0 ? { disabled: '' } : {}), onclick: () => moveWig(i, -1) }),
+            el('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move ' + w.name + ' down', text: '↓', ...(i === wigList.length - 1 ? { disabled: '' } : {}), onclick: () => moveWig(i, 1) }),
+            el('button', { type: 'button', class: 'btn ghost small', text: 'Edit', onclick: () => openWig(w) }),
+          ]),
+        ]);
+      }));
+      if (!wigList.length) box.append(el('p', { class: 'muted', text: 'No wigs yet. Tap "Add a wig".' }));
+    } catch (e) { box.replaceChildren(el('p', { class: 'msg-err', text: e.message })); }
+  }
+  async function moveWig(i, d) {
+    const ids = wigList.map(w => w.id);
+    [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    try { await api('PUT', '/wigs/order', { ids }); } catch (e) { alert(e.message); }
+    loadWigs();
+  }
+
+  function specRow(label = '', value = '') {
+    const row = el('div', { class: 'spec' }, [
+      el('input', { 'aria-label': 'Detail name', placeholder: 'e.g. Length', maxlength: '80', value: label }),
+      el('input', { 'aria-label': 'Detail', placeholder: 'e.g. 18 Inches', maxlength: '80', value }),
+      el('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove detail', text: '✕', onclick: () => row.remove() }),
+    ]);
+    return row;
+  }
+  $('w_addSpec').addEventListener('click', () => { $('w_specs').append(specRow()); $('w_specs').lastChild.firstChild.focus(); });
+
+  function renderPhotos() {
+    $('w_photos').replaceChildren(...photos.map((p, i) => {
+      const box = el('div', { class: 'ph' + (i === 0 ? ' first' : '') }, [
+        i === 0 ? el('span', { class: 'tag', text: 'Card photo' }) : p.file ? el('span', { class: 'tag new', text: 'New' }) : null,
+        el('div', { class: 'ctl' }, [
+          el('button', { type: 'button', 'aria-label': 'Move photo left', text: '◀', ...(i === 0 ? { disabled: '' } : {}), onclick: () => { [photos[i - 1], photos[i]] = [photos[i], photos[i - 1]]; renderPhotos(); } }),
+          el('button', { type: 'button', 'aria-label': 'Remove photo', text: '✕', onclick: () => { const [x] = photos.splice(i, 1); if (x.id) removed.push(x.id); if (x.blobUrl) URL.revokeObjectURL(x.blobUrl); renderPhotos(); } }),
+          el('button', { type: 'button', 'aria-label': 'Move photo right', text: '▶', ...(i === photos.length - 1 ? { disabled: '' } : {}), onclick: () => { [photos[i + 1], photos[i]] = [photos[i], photos[i + 1]]; renderPhotos(); } }),
+        ]),
+      ]);
+      box.style.backgroundImage = `url("${p.url}")`;
+      return box;
+    }));
+    if (!photos.length) $('w_photos').append(el('p', { class: 'muted', text: 'No photos yet.' }));
+  }
+  $('w_files').addEventListener('change', e => {
+    $('wigErr').textContent = '';
+    for (const file of e.target.files) {
+      if (photos.length >= 10) { $('wigErr').textContent = 'A wig can have up to 10 photos.'; break; }
+      const blobUrl = URL.createObjectURL(file);
+      photos.push({ file, url: blobUrl, blobUrl });
+    }
+    e.target.value = '';
+    renderPhotos();
+  });
+
+  // Make a photo at most 1600 px on its longest side and save it as JPEG (phone photos are 3-10 MB)
+  async function shrink(file) {
+    let img;
+    try { img = await createImageBitmap(file); }
+    catch (e) { throw new Error(`"${file.name}" can't be read on this device. Please use a JPG or PNG photo.`); }
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    if (img.close) img.close();
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+    if (!blob) throw new Error(`"${file.name}" could not be prepared for upload.`);
+    return blob;
+  }
+  async function uploadPhoto(id, blob) {
+    const r = await fetch(`/api/admin/wigs/${id}/photos`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': blob.type }, body: blob });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) { signOut(); throw new Error('Please sign in again.'); }
+    if (!r.ok) throw new Error((data.error && data.error.message) || 'Upload failed');
+    return data;
+  }
+
+  function openWig(w) {
+    editing = w || null; removed = [];
+    photos.forEach(p => p.blobUrl && URL.revokeObjectURL(p.blobUrl));
+    photos = w ? w.photos.map(p => ({ id: p.id, url: p.url })) : [];
+    $('wigFormTitle').textContent = w ? 'Edit ' + w.name : 'Add a wig';
+    $('w_name').value = w ? w.name : '';
+    $('w_price').value = w ? (w.price_cents / 100) : '';
+    $('w_status').value = w ? w.status : 'available';
+    $('w_label').value = w ? w.label : '';
+    $('w_description').value = w ? w.description : '';
+    $('w_summary').value = w ? w.summary : '';
+    $('w_specs').replaceChildren(...(w ? w.specs : DEFAULT_SPECS.map(k => [k, ''])).map(([a, b]) => specRow(a, b)));
+    $('wigDelete').hidden = !w;
+    $('wigErr').textContent = ''; $('wigMsg').textContent = '';
+    renderPhotos();
+    $('wigListBox').hidden = true; $('wigForm').hidden = false;
+    window.scrollTo(0, 0);
+    $('w_name').focus();
+  }
+  function closeWig() { $('wigForm').hidden = true; $('wigListBox').hidden = false; loadWigs(); }
+  $('wigNew').addEventListener('click', () => openWig(null));
+  $('wigCancel').addEventListener('click', closeWig);
+
+  $('wigForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('wigErr').textContent = ''; $('wigMsg').textContent = '';
+    const name = $('w_name').value.trim(), price = parseFloat($('w_price').value);
+    if (!name) { $('wigErr').textContent = 'Please give the wig a name.'; return $('w_name').focus(); }
+    if (!(price >= 0)) { $('wigErr').textContent = 'Please enter the price.'; return $('w_price').focus(); }
+    const body = {
+      name, price_cents: Math.round(price * 100), status: $('w_status').value,
+      label: $('w_label').value.trim(), description: $('w_description').value.trim(), summary: $('w_summary').value.trim(),
+      specs: [...$('w_specs').children].map(r => [r.children[0].value.trim(), r.children[1].value.trim()]).filter(([a, b]) => a && b),
+    };
+    const save = $('wigSave'); save.disabled = true;
+    try {
+      const w = editing ? await api('PATCH', '/wigs/' + editing.id, body) : await api('POST', '/wigs', body);
+      editing = w;
+      for (const id of removed) await api('DELETE', `/wigs/${w.id}/photos/${id}`);
+      removed = [];
+      const fresh = photos.filter(p => p.file);
+      for (let n = 0; n < fresh.length; n++) {
+        $('wigMsg').textContent = `Uploading photo ${n + 1} of ${fresh.length}…`;
+        const up = await uploadPhoto(w.id, await shrink(fresh[n].file));
+        URL.revokeObjectURL(fresh[n].blobUrl);
+        Object.assign(fresh[n], { id: up.id, url: up.url, file: null, blobUrl: null });
+      }
+      if (photos.length > 1) await api('PUT', `/wigs/${w.id}/photos`, { ids: photos.map(p => p.id) });
+      $('wigMsg').textContent = 'Saved. It shows on the website within a minute.';
+      setTimeout(closeWig, 900);
+    } catch (err) {
+      $('wigMsg').textContent = '';
+      $('wigErr').textContent = err.message + (editing ? ' (the details that were saved are kept)' : '');
+      if (editing) { $('wigFormTitle').textContent = 'Edit ' + editing.name; $('wigDelete').hidden = false; renderPhotos(); }
+    } finally { save.disabled = false; }
+  });
+
+  $('wigDelete').addEventListener('click', async () => {
+    if (!editing) return;
+    const ok = await confirmAction('Delete ' + editing.name + '?', 'It is removed from the website with all its photos. This cannot be undone.', false);
+    if (!ok) return;
+    try { await api('DELETE', '/wigs/' + editing.id); editing = null; closeWig(); }
+    catch (e) { $('wigErr').textContent = e.message; }
   });
 
   // ---------- settings ----------

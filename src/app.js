@@ -7,6 +7,8 @@ const bookings = require('./bookings');
 const { ApiError } = bookings;
 const { verifySignature, handleWebhook } = require('./webhook');
 const { isValidDate, zonedToUtc } = require('./time');
+const wigs = require('./wigs');
+const { tx } = require('./db');
 
 const REF_PATTERN = '^LG-[23456789A-HJ-NP-Z]{6}$';
 const STATUSES = ['confirmed', 'cancelled', 'completed'];
@@ -35,6 +37,8 @@ async function buildApp({ cfg, pool, now = () => new Date(), kick = () => {}, lo
     try { done(null, JSON.parse(body.toString('utf8'))); }
     catch (e) { e.statusCode = 400; done(e); }
   });
+  // Wig photos are uploaded as the raw image bytes (the admin page resizes them first)
+  app.addContentTypeParser(['image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer', bodyLimit: wigs.MAX_PHOTO_BYTES }, (req, body, done) => done(null, body));
 
   await app.register(require('@fastify/cors'), {
     origin: (origin, cb) => {
@@ -54,9 +58,9 @@ async function buildApp({ cfg, pool, now = () => new Date(), kick = () => {}, lo
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
-    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    if (req.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'no-store');
     if (/^\/(admin|booking)(\?|$)/.test(req.url) || req.url.startsWith('/assets/'))
-      reply.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      reply.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     return payload;
   });
 
@@ -65,9 +69,11 @@ async function buildApp({ cfg, pool, now = () => new Date(), kick = () => {}, lo
       return reply.code(err.status).send({ error: { code: err.code, message: err.message, ...(err.extra || {}) } });
     }
     if (err.validation) {
-      return reply.code(400).send({ error: { code: 'VALIDATION', message: 'Some booking details are missing or invalid.', detail: err.message } });
+      const what = req.url.startsWith('/api/admin/wigs') ? 'wig details' : req.url.startsWith('/api/admin') ? 'details' : 'booking details';
+      return reply.code(400).send({ error: { code: 'VALIDATION', message: `Some ${what} are missing or invalid.`, detail: err.message } });
     }
     if (err.statusCode === 429) return reply.code(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Please wait a few minutes and try again.' } });
+    if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ error: { code: 'TOO_LARGE', message: 'That upload is too large.' } });
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: { code: 'BAD_REQUEST', message: err.message } });
     req.log.error({ err }, 'unhandled error');
     reply.code(500).send({ error: { code: 'SERVER_ERROR', message: 'Something went wrong on our side. Please try again, or message us on WhatsApp.' } });
@@ -157,6 +163,25 @@ async function buildApp({ cfg, pool, now = () => new Date(), kick = () => {}, lo
     const r = await bookings.customerCancel(pool, cfg, req.body.reference, req.body.phone, { now: now() });
     kick();
     return { booking: bookings.publicBooking(r.booking, now()) };
+  });
+
+  // ---------------- wig shop (public) ----------------
+  // Public catalogue: any site may read it (no personal data), browsers may cache it for a minute
+  app.get('/api/wigs', { config: readLimit }, async (req, reply) => {
+    reply.header('Access-Control-Allow-Origin', '*').header('Cache-Control', 'public, max-age=60');
+    return { wigs: await wigs.list(pool) };
+  });
+  // A photo never changes once uploaded (a new upload gets a new address), so it can be cached for good
+  app.get('/api/wigs/photos/:photoId', {
+    config: { rateLimit: { max: 600, timeWindow: 60000 } },
+    schema: { params: { type: 'object', properties: { photoId: { type: 'string', format: 'uuid' } } } },
+  }, async (req, reply) => {
+    const p = await wigs.photo(pool, req.params.photoId);
+    return reply.type(p.mime)
+      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('Cross-Origin-Resource-Policy', 'cross-origin')
+      .header('Access-Control-Allow-Origin', '*')
+      .send(p.data);
   });
 
   // ---------------- WhatsApp webhook ----------------
@@ -333,6 +358,27 @@ async function buildApp({ cfg, pool, now = () => new Date(), kick = () => {}, lo
       kick();
       return { queued: true };
     });
+
+    // ---- wig shop ----
+    const wigId = { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', maxLength: 60 } } };
+    admin.get('/wigs', { config: adminLimit }, async () => ({ wigs: await wigs.list(pool, { includeHidden: true }) }));
+    admin.post('/wigs', { config: adminLimit, schema: { body: { type: 'object', additionalProperties: false, required: ['name', 'price_cents'], properties: wigs.wigFields } } },
+      async (req, reply) => reply.code(201).send(await wigs.create(pool, req.body)));
+    admin.put('/wigs/order', { config: adminLimit, schema: { body: { type: 'object', required: ['ids'], additionalProperties: false, properties: { ids: { type: 'array', maxItems: 500, items: { type: 'string', maxLength: 60 } } } } } },
+      async req => { await wigs.reorderWigs(pool, req.body.ids); return { ok: true }; });
+    admin.get('/wigs/:id', { config: adminLimit, schema: { params: wigId } }, async req => wigs.getOne(pool, req.params.id));
+    admin.patch('/wigs/:id', { config: adminLimit, schema: { params: wigId, body: { type: 'object', additionalProperties: false, properties: wigs.wigFields } } },
+      async req => wigs.update(pool, req.params.id, req.body || {}));
+    admin.delete('/wigs/:id', { config: adminLimit, schema: { params: wigId } }, async req => { await wigs.remove(pool, req.params.id); return { deleted: true }; });
+    admin.post('/wigs/:id/photos', { config: { rateLimit: { max: 60, timeWindow: 60000 } }, bodyLimit: wigs.MAX_PHOTO_BYTES, schema: { params: wigId } }, async (req, reply) => {
+      if (!/^image\/(jpeg|png|webp)$/.test(String(req.headers['content-type'] || '').split(';')[0].trim()))
+        throw new ApiError(415, 'NOT_AN_IMAGE', 'Please upload a JPG, PNG or WebP photo.');
+      return reply.code(201).send(await tx(pool, c => wigs.addPhoto(c, req.params.id, req.body)));
+    });
+    admin.put('/wigs/:id/photos', { config: adminLimit, schema: { params: wigId, body: { type: 'object', required: ['ids'], additionalProperties: false, properties: { ids: { type: 'array', maxItems: wigs.MAX_PHOTOS, items: { type: 'string', format: 'uuid' } } } } } },
+      async req => { await wigs.reorderPhotos(pool, req.params.id, req.body.ids); return wigs.getOne(pool, req.params.id); });
+    admin.delete('/wigs/:id/photos/:photoId', { config: adminLimit, schema: { params: { type: 'object', properties: { id: wigId.properties.id, photoId: { type: 'string', format: 'uuid' } } } } },
+      async req => { await wigs.removePhoto(pool, req.params.id, req.params.photoId); return wigs.getOne(pool, req.params.id); });
   }, { prefix: '/api/admin' });
 
   // Owner's admin page (static; it calls the admin API with the token the owner types in)
